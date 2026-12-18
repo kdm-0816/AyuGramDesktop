@@ -138,6 +138,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/external_share/external_share.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
@@ -3463,6 +3464,20 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		? reinterpret_cast<DocumentData*>(
 			link->property(kDocumentLinkMediaProperty).toULongLong())
 		: nullptr;
+	if (_dragStateItem
+		&& !lnkPhoto
+		&& (Element::Hovered() || lnkDocument)
+		&& ((lnkDocument && !asGroup)
+			|| !session->data().groups().find(_dragStateItem))
+		&& (!hasSelected
+			|| (selectedState.count == 1 && _selected.contains(_dragStateItem)))) {
+		AyuExternalShare::AddAction(
+			Ui::Menu::CreateAddActionCallback(_menu),
+			controller->uiShow(),
+			_dragStateItem,
+			lnkDocument,
+			&st::menuIconLink);
+	}
 	if (lnkPhoto || lnkDocument) {
 		const auto item = _dragStateItem;
 		const auto itemId = item ? item->fullId() : FullMsgId();

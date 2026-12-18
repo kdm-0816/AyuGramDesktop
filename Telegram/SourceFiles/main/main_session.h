@@ -288,6 +288,9 @@ public:
 	[[nodiscard]] rpl::lifetime &lifetime() {
 		return _lifetime;
 	}
+	[[nodiscard]] rpl::lifetime &externalShareLifetime() {
+		return _externalShareLifetime;
+	}
 
 	[[nodiscard]] bool supportMode() const;
 	[[nodiscard]] Support::Helper &supportHelper() const;
@@ -368,6 +371,7 @@ private:
 	TimeId _tmpPasswordValidUntil = 0;
 
 	rpl::lifetime _lifetime;
+	rpl::lifetime _externalShareLifetime;
 
 };
 

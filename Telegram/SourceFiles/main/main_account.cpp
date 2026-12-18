@@ -532,6 +532,9 @@ void Account::logOut() {
 		return;
 	}
 	_loggingOut = true;
+	if (const auto session = maybeSession()) {
+		session->externalShareLifetime().destroy();
+	}
 	if (_mtp) {
 		_mtp->logout([=] { loggedOut(); });
 	} else {

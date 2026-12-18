@@ -137,6 +137,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
+#include "ayu/features/external_share/external_share.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
 
@@ -2329,6 +2330,21 @@ void OverlayWidget::fillContextMenuActions(
 			tr::lng_context_attached_stickers(tr::now),
 			[=] { showAttachedStickers(); },
 			&st::mediaMenuIconStickers);
+	}
+	if (!story && _message && _document && !hasRecognitionSelection) {
+		const auto message = _message;
+		const auto document = _document;
+		AyuExternalShare::AddAction(
+			addAction,
+			uiShow(),
+			_message,
+			document,
+			&st::mediaMenuIconShare,
+			crl::guard(_widget, [=] {
+				return !isHidden()
+					&& _message == message
+					&& _document == document;
+			}));
 	}
 	if (_message && _message->allowsForward()) {
 		addAction(

@@ -123,6 +123,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/external_share/external_share.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/ui/context_menu/context_menu.h"
 
@@ -1857,6 +1858,22 @@ void FillContextMenuItems(
 	}
 
 	AddTopMessageActions(result, request, list);
+	if (item
+		&& !lnkPhoto
+		&& request.pointState != PointState::Outside
+		&& ((lnkDocument && request.pointState == PointState::GroupPart)
+			|| !item->history()->owner().groups().find(item))
+		&& request.selectedText.empty()
+		&& (request.selectedItems.empty()
+			|| (request.selectedItems.size() == 1
+				&& request.selectedItems.front().msgId == itemId))) {
+		AyuExternalShare::AddAction(
+			Ui::Menu::CreateAddActionCallback(result),
+			list->controller()->uiShow(),
+			item,
+			lnkDocument,
+			&st::menuIconLink);
+	}
 	if (lnkPhoto && request.selectedItems.empty()) {
 		AddPhotoActions(result, lnkPhoto, item, list);
 	} else if (lnkDocument) {
