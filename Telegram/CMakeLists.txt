@@ -225,6 +225,9 @@ set(ayugram_files
         ayu/features/message_shot/message_shot_theme_state.h
         ayu/features/external_share/external_share.cpp
         ayu/features/external_share/external_share.h
+        ayu/features/quiet_inbox/quiet_inbox.cpp
+        ayu/features/quiet_inbox/quiet_inbox.h
+        ayu/features/quiet_inbox/quiet_inbox_rules.h
         ayu/features/forward/ayu_forward.cpp
         ayu/features/forward/ayu_forward.h
         ayu/features/forward/ayu_forward_rich.cpp

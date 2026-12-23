@@ -86,6 +86,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
+#include "ayu/features/quiet_inbox/quiet_inbox.h"
 
 
 namespace {
@@ -841,6 +842,10 @@ not_null<HistoryItem*> History::addNewItem(
 		return item;
 	} else if (!item->isHistoryEntry()) {
 		return item;
+	}
+
+	if (unread) {
+		session().quietInbox().checkNewMessage(item);
 	}
 
 	// In case we've loaded a new 'last' message
@@ -1676,12 +1681,14 @@ void History::newItemAdded(not_null<HistoryItem*> item, NewAddType type) {
 		.item = item,
 		.type = Data::ItemNotificationType::Message,
 	};
-	if (item->showNotification()) {
+	const auto show = item->showNotification();
+	const auto held = show && session().quietInbox().holdNotification(item);
+	if (show && !held) {
 		item->notificationThread()->pushNotification(notification);
 	}
 	owner().notifyNewItemAdded(item);
 	const auto stillShow = item->showNotification(); // Could be read already.
-	if (stillShow) {
+	if (stillShow && !held) {
 		Core::App().notifications().schedule(notification);
 	}
 	if (item->out()) {
@@ -2496,6 +2503,7 @@ void History::setFolderPointer(Data::Folder *folder) {
 		folder->registerOne(this);
 	}
 	session().changes().historyUpdated(this, UpdateFlag::Folder);
+	session().quietInbox().folderChanged(this, was != nullptr);
 }
 
 void History::updateCommunityRegistration() {
@@ -3410,7 +3418,9 @@ bool History::trackUnreadMessages() const {
 }
 
 bool History::shouldBeInChatList() const {
-	if (peer->migrateTo() || !folderKnown()) {
+	if (peer->migrateTo()
+		|| !folderKnown()
+		|| (!folder() && session().quietInbox().holding(peer->id))) {
 		return false;
 	} else if (const auto community = peer->asChannel()
 		; community && community->isCommunity()) {
@@ -3467,6 +3477,10 @@ void History::applyDialog(
 		: folderId->v
 		? owner().folder(folderId->v).get()
 		: nullptr;
+	session().quietInbox().checkDialog(
+		this,
+		folder,
+		data.vtop_message().v);
 	applyDialogFields(
 		folder,
 		data.vunread_count().v,

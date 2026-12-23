@@ -113,6 +113,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_worker.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/features/quiet_inbox/quiet_inbox.h"
 
 
 namespace {
@@ -489,6 +490,7 @@ void ApiWrap::toggleHistoryArchived(
 		not_null<History*> history,
 		bool archived,
 		Fn<void()> callback) {
+	_session->quietInbox().folderEdited(history->peer->id);
 	if (const auto already = _historyArchivedRequests.take(history)) {
 		request(already->first).cancel();
 	}
@@ -1034,7 +1036,8 @@ void ApiWrap::requestMoreDialogsIfNeeded() {
 		requestDialogs(nullptr);
 	} else if (const auto folder = _session->data().folderLoaded(
 			Data::Folder::kId)) {
-		if (_session->data().chatsFilters().archiveNeeded()) {
+		if (_session->data().chatsFilters().archiveNeeded()
+			|| _session->quietInbox().archiveNeeded()) {
 			requestMoreDialogs(folder);
 		}
 	}
@@ -2130,6 +2133,7 @@ void ApiWrap::updateNotifySettingsDelayed(
 }
 
 void ApiWrap::updateNotifySettingsDelayed(not_null<const PeerData*> peer) {
+	_session->quietInbox().settingsEdited(peer->id);
 	if (_updateNotifyPeers.emplace(peer).second) {
 		_updateNotifyTimer.callOnce(kNotifySettingSaveTimeout);
 	}

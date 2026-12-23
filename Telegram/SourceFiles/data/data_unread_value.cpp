@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_unread_value.h"
 
+#include "ayu/features/quiet_inbox/quiet_inbox.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_chat_filters.h"
@@ -43,8 +44,14 @@ rpl::producer<Dialogs::UnreadState> UnreadStateValue(
 		not_null<Main::Session*> session,
 		FilterId filterId) {
 	if (filterId > 0) {
-		const auto filters = &session->data().chatsFilters();
-		return MainListUnreadState(filters->chatsList(filterId));
+		const auto list = session->data().chatsFilters().chatsList(filterId);
+		return rpl::single(rpl::empty) | rpl::then(
+			rpl::merge(
+				list->unreadStateChanges() | rpl::to_empty,
+				session->quietInbox().visibilityChanges())
+		) | rpl::map([=] {
+			return session->quietInbox().visibleInFilter(filterId);
+		});
 	}
 	return MainListUnreadState(
 		session->data().chatsList()

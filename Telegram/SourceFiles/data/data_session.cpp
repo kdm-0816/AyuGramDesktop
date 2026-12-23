@@ -97,6 +97,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/data/messages_storage.h"
 #include "ayu/features/filters/filters_controller.h"
+#include "ayu/features/quiet_inbox/quiet_inbox.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -3681,11 +3682,13 @@ HistoryItem *Session::addNewMessage(
 }
 
 int Session::unreadBadge() const {
-	return computeUnreadBadge(_chatsList.unreadState());
+	return computeUnreadBadge(
+		session().quietInbox().visibleUnread(_chatsList.unreadState()));
 }
 
 int Session::unreadWithMentionsBadge() const {
-	auto state = _chatsList.unreadState();
+	auto state = session().quietInbox().visibleUnread(
+		_chatsList.unreadState());
 	if (state.mentions) {
 		state.messages -= state.mentions;
 	}
@@ -3693,33 +3696,32 @@ int Session::unreadWithMentionsBadge() const {
 }
 
 bool Session::unreadBadgeMuted() const {
-	return computeUnreadBadgeMuted(_chatsList.unreadState());
+	return computeUnreadBadgeMuted(
+		session().quietInbox().visibleUnread(_chatsList.unreadState()));
 }
 
 bool Session::unreadWithMentionsBadgeMuted() const {
-	const auto state = _chatsList.unreadState();
+	const auto state = session().quietInbox().visibleUnread(
+		_chatsList.unreadState());
 	return !state.mentions && computeUnreadBadgeMuted(state);
 }
 
 int Session::unreadBadgeIgnoreOne(Dialogs::Key key) const {
-	const auto remove = (key && key.entry()->inChatList())
-		? key.entry()->chatListUnreadState()
-		: Dialogs::UnreadState();
-	return computeUnreadBadge(_chatsList.unreadState() - remove);
+	return computeUnreadBadge(
+		session().quietInbox().visibleUnread(_chatsList.unreadState(), key));
 }
 
 bool Session::unreadBadgeMutedIgnoreOne(Dialogs::Key key) const {
 	if (!Core::App().settings().includeMutedCounter()) {
 		return false;
 	}
-	const auto remove = (key && key.entry()->inChatList())
-		? key.entry()->chatListUnreadState()
-		: Dialogs::UnreadState();
-	return computeUnreadBadgeMuted(_chatsList.unreadState() - remove);
+	return computeUnreadBadgeMuted(
+		session().quietInbox().visibleUnread(_chatsList.unreadState(), key));
 }
 
 int Session::unreadOnlyMutedBadge() const {
-	const auto state = _chatsList.unreadState();
+	const auto state = session().quietInbox().visibleUnread(
+		_chatsList.unreadState());
 	return Core::App().settings().countUnreadMessages()
 		? state.messagesMuted
 		: state.chatsMuted;

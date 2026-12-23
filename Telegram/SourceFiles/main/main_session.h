@@ -18,6 +18,10 @@ class Updates;
 class SendProgressManager;
 } // namespace Api
 
+namespace AyuQuietInbox {
+class Controller;
+} // namespace AyuQuietInbox
+
 namespace MTP {
 class Instance;
 struct ConfigFields;
@@ -210,6 +214,9 @@ public:
 	[[nodiscard]] Stickers::GiftBoxPack &giftBoxStickersPacks() const {
 		return *_giftBoxStickersPacks;
 	}
+	[[nodiscard]] AyuQuietInbox::Controller &quietInbox() const {
+		return *_quietInbox;
+	}
 	[[nodiscard]] Data::Session &data() const {
 		return *_data;
 	}
@@ -319,8 +326,9 @@ private:
 	const std::unique_ptr<Storage::DownloadManagerMtproto> _downloader;
 	const std::unique_ptr<Storage::Uploader> _uploader;
 	const std::unique_ptr<Storage::Facade> _storage;
+	const std::unique_ptr<AyuQuietInbox::Controller> _quietInbox;
 
-	// _data depends on _downloader / _uploader.
+	// _data depends on _downloader / _uploader / _quietInbox.
 	const std::unique_ptr<Data::Session> _data;
 	const not_null<UserData*> _user;
 

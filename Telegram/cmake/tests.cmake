@@ -53,3 +53,16 @@ if (APPLE)
             "$<TARGET_FILE_DIR:test_text>/Contents/Resources/"
     )
 endif()
+
+add_executable(test_quiet_inbox)
+init_target(test_quiet_inbox "(tests)")
+
+target_include_directories(test_quiet_inbox PRIVATE ${src_loc})
+
+nice_target_sources(test_quiet_inbox ${src_loc}
+PRIVATE
+    ayu/features/quiet_inbox/quiet_inbox_rules.h
+    tests/test_quiet_inbox.cpp
+)
+
+set_target_properties(test_quiet_inbox PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

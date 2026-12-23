@@ -75,6 +75,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QGuiApplication>
 #include <QtSvg/QSvgRenderer>
 
+// AyuGram includes
+#include "ayu/features/quiet_inbox/quiet_inbox.h"
+
 namespace Settings {
 namespace {
 
@@ -981,6 +984,38 @@ void BuildPrivacySection(SectionBuilder &builder) {
 	builder.addDivider();
 }
 
+void BuildQuietInboxSection(SectionBuilder &builder) {
+	const auto quietInbox = &builder.session()->quietInbox();
+
+	builder.addSkip();
+	builder.addSubsectionTitle({
+		.id = u"privacy/quiet_inbox"_q,
+		.title = rpl::single(u"모르는 사람의 새 대화"_q),
+		.keywords = { u"unknown"_q, u"archive"_q, u"mute"_q },
+	});
+
+	const auto toggle = builder.addButton({
+		.id = u"privacy/quiet_inbox_toggle"_q,
+		.title = rpl::single(u"자동으로 보관하고 알림 끄기"_q),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = quietInbox->enabledValue(),
+		.keywords = { u"unknown"_q, u"archive"_q, u"mute"_q },
+	});
+
+	if (toggle) {
+		toggle->toggledChanges(
+		) | rpl::on_next([=](bool toggled) {
+			quietInbox->setEnabled(toggled);
+		}, toggle->lifetime());
+	}
+
+	builder.addSkip();
+	builder.addDividerText(rpl::single(u"이 계정에만 적용됩니다. "
+		"연락처에 없는 사람이 새로 시작한 1:1 대화를 알림 없이 보관함으로 "
+		"옮깁니다. 켜기 전부터 있던 대화, 연락처, 봇, 그룹은 그대로 두며, "
+		"보관함에서 꺼낸 대화는 다시 옮기지 않습니다."_q));
+}
+
 void BuildArchiveAndMuteSection(SectionBuilder &builder) {
 	const auto session = builder.session();
 	const auto privacy = &session->api().globalPrivacy();
@@ -1167,6 +1202,7 @@ void BuildPrivacySecuritySectionContent(SectionBuilder &builder) {
 
 	BuildSecuritySection(builder, trigger());
 	BuildPrivacySection(builder);
+	BuildQuietInboxSection(builder);
 	BuildArchiveAndMuteSection(builder);
 	BuildBotsAndWebsitesSection(builder);
 	BuildConfirmationExtensions(builder);

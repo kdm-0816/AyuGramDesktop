@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "api/api_ringtones.h"
+#include "ayu/features/quiet_inbox/quiet_inbox.h"
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "data/data_changes.h"
@@ -199,6 +200,9 @@ void NotifySettings::apply(
 void NotifySettings::apply(
 		not_null<PeerData*> peer,
 		const MTPPeerNotifySettings &settings) {
+	if (!peer->session().quietInbox().acceptSettings(peer->id, settings)) {
+		return;
+	}
 	if (peer->notify().change(settings)) {
 		updateException(peer);
 		updateLocal(peer);
