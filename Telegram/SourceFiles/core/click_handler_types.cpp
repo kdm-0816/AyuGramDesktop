@@ -119,16 +119,10 @@ void SearchByHashtag(ClickContext context, const QString &tag) {
 	Core::App().hideMediaView();
 
 	auto &data = controller->session().data();
-	const auto inPeer = my.peer
-		? my.peer
-		: my.itemId
-		? data.message(my.itemId)->history()->peer.get()
-		: nullptr;
+	const auto peerId = my.peer ? my.peer->id : my.itemId.peer;
 	controller->content()->searchMessages(
 		tag + ' ',
-		(inPeer && !inPeer->isUser())
-			? data.history(inPeer).get()
-			: Dialogs::Key());
+		peerId ? Dialogs::Key(data.history(peerId)) : Dialogs::Key());
 }
 
 void ExportToCalendar(TimeId date, const QString &messageText) {

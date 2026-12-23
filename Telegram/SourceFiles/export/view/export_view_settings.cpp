@@ -124,9 +124,11 @@ int64 SizeLimitByIndex(int index) {
 SettingsWidget::SettingsWidget(
 	QWidget *parent,
 	not_null<Main::Session*> session,
-	Settings data)
+	Settings data,
+	bool jsonOnly)
 : RpWidget(parent)
 , _session(session)
+, _jsonOnly(jsonOnly)
 , _singlePeerId(ReadPeerId(session, data.singlePeer))
 , _internal_data(std::move(data)) {
 	ResolveSettings(session, _internal_data);
@@ -166,6 +168,10 @@ void SettingsWidget::setupContent() {
 }
 
 void SettingsWidget::setupOptions(not_null<Ui::VerticalLayout*> container) {
+	if (_jsonOnly) {
+		addHeader(container, u"JSON 형식 (미디어 파일 제외)"_q);
+		return;
+	}
 	if (!_singlePeerId) {
 		setupFullExportOptions(container);
 	}
@@ -274,6 +280,11 @@ void SettingsWidget::setupOtherOptions(
 
 void SettingsWidget::setupPathAndFormat(
 		not_null<Ui::VerticalLayout*> container) {
+	if (_jsonOnly) {
+		addLocationLabel(container);
+		addLimitsLabel(container);
+		return;
+	}
 	if (_singlePeerId != 0) {
 		addFormatAndLocationLabel(container);
 		addLimitsLabel(container);

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/buttons.h"
+#include "ui/text/text_utilities.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "lang/lang_keys.h"
@@ -240,8 +241,10 @@ void ProgressWidget::Row::updateInstanceGeometry(
 
 ProgressWidget::ProgressWidget(
 	QWidget *parent,
-	rpl::producer<Content> content)
+	rpl::producer<Content> content,
+	bool jsonOnly)
 : RpWidget(parent)
+, _jsonOnly(jsonOnly)
 , _body(this)
 , _fileShowSkipTimer([=] { _skipFile->show(anim::type::normal); }) {
 	widthValue(
@@ -295,6 +298,10 @@ rpl::producer<> ProgressWidget::cancelClicks() const {
 
 rpl::producer<> ProgressWidget::doneClicks() const {
 	return _doneClicks.events();
+}
+
+rpl::producer<> ProgressWidget::sendJsonClicks() const {
+	return _sendJsonClicks.events();
 }
 
 void ProgressWidget::setupBottomButton(not_null<Ui::RoundButton*> button) {
@@ -357,7 +364,18 @@ void ProgressWidget::showDone() {
 	_cancel = nullptr;
 	_skipFile->hide(anim::type::instant);
 	_fileShowSkipTimer.cancel();
-	_about->setText(tr::lng_export_about_done(tr::now));
+	if (_jsonOnly) {
+		_about->setMarkedText(tr::marked(
+			tr::lng_export_about_done(tr::now) + u"\n\n"_q
+		).append(tr::link(
+			u"저장된 메시지로 JSON 보내기"_q,
+			u"internal:send_export_json"_q)));
+		_about->overrideLinkClickHandler([=] {
+			_sendJsonClicks.fire({});
+		});
+	} else {
+		_about->setText(tr::lng_export_about_done(tr::now));
+	}
 	_done = base::make_unique_q<Ui::RoundButton>(
 		this,
 		tr::lng_export_done(),

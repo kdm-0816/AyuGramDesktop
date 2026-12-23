@@ -1082,6 +1082,24 @@ void Filler::addExportChat() {
 		tr::lng_profile_export_chat(tr::now),
 		[=] { PeerMenuExportChat(navigation, peer); },
 		&st::menuIconExport);
+	if (!_sublist) {
+		_addAction(
+			u"대화 내용 JSON 내보내기 (미디어 제외)"_q,
+			[=] {
+				base::call_delayed(
+					st::defaultPopupMenu.showDuration,
+					crl::guard(navigation, [=] {
+						auto &manager = Core::App().exportManager();
+						if (manager.inProgress()) {
+							navigation->showToast(
+								u"기존 내보내기 창을 닫은 뒤 다시 시도하세요."_q);
+						} else {
+							manager.startChatJson(peer);
+						}
+					}));
+			},
+			&st::menuIconExport);
+	}
 }
 
 void Filler::addTranslate() {

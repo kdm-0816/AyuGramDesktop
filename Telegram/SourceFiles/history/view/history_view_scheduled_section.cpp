@@ -1633,10 +1633,12 @@ void ScheduledWidget::listSendBotCommand(
 void ScheduledWidget::listSearch(
 		const QString &query,
 		const FullMsgId &context) {
-	const auto inChat = _history->peer->isUser()
-		? Dialogs::Key()
-		: Dialogs::Key(_history);
-	controller()->searchMessages(query, inChat);
+	if (!_forumTopic) {
+		controller()->searchMessages(query, _history);
+	} else if (const auto topic = _forumTopic->forum()->topicFor(
+			_forumTopic->rootId())) {
+		controller()->searchMessages(query, topic);
+	}
 }
 
 void ScheduledWidget::listHandleViaClick(not_null<UserData*> bot) {

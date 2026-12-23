@@ -31,6 +31,7 @@ public:
 	~Manager();
 
 	void start(not_null<PeerData*> peer);
+	void startChatJson(not_null<PeerData*> peer);
 	void start(
 		not_null<Main::Session*> session,
 		const MTPInputPeer &singlePeer = MTP_inputPeerEmpty());
@@ -46,7 +47,13 @@ public:
 	void stop();
 
 private:
-	void setupPanel(not_null<Main::Session*> session);
+	void startPeer(
+		not_null<Main::Session*> session,
+		const MTPInputPeer &singlePeer,
+		PeerData *jsonPeer);
+	void setupPanel(
+		not_null<Main::Session*> session,
+		PeerData *jsonPeer = nullptr);
 
 	std::unique_ptr<Controller> _controller;
 	std::unique_ptr<View::PanelController> _panel;

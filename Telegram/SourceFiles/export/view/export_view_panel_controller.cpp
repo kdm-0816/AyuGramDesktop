@@ -10,6 +10,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/view/export_view_settings.h"
 #include "export/view/export_view_progress.h"
 #include "export/export_manager.h"
+#include "export/output/export_output_abstract.h"
+#include "apiwrap.h"
+#include "data/data_chat_participant_status.h"
+#include "data/data_user.h"
+#include "history/history.h"
+#include "storage/localimageloader.h"
+#include "storage/storage_media_prepare.h"
+#include "ui/chat/attach/attach_prepare.h"
+#include "window/window_session_controller.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/separate_panel.h"
 #include "ui/wrap/padding_wrap.h"
@@ -25,8 +34,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "base/qt/qt_common_adapters.h"
 #include "boxes/abstract_box.h" // Ui::show().
+#include "styles/style_boxes.h"
 #include "styles/style_export.h"
 #include "styles/style_layers.h"
+
+#include <QtCore/QDir>
 
 namespace Export {
 namespace View {
@@ -140,12 +152,28 @@ void ResolveSettings(not_null<Main::Session*> session, Settings &settings) {
 
 PanelController::PanelController(
 	not_null<Main::Session*> session,
-	not_null<Controller*> process)
+	not_null<Controller*> process,
+	PeerData *jsonPeer)
 : _session(session)
 , _process(process)
-, _settings(
-	std::make_unique<Settings>(_session->local().readExportSettings()))
+, _jsonPeer(jsonPeer)
+, _settings(std::make_unique<Settings>(jsonPeer
+	? Settings()
+	: _session->local().readExportSettings()))
 , _saveSettingsTimer([=] { saveSettings(); }) {
+	if (_jsonPeer) {
+		_settings->format = Output::Format::Json;
+		_settings->media.types = MediaSettings::Types();
+		_jsonSuspendedForLock = Core::App().passcodeLocked();
+		Core::App().passcodeLockChanges(
+		) | rpl::on_next([=](bool locked) {
+			if (locked) {
+				suspendJsonPanel();
+			} else {
+				crl::on_main(this, [=] { resumeJsonPanel(); });
+			}
+		}, _lifetime);
+	}
 	ResolveSettings(session, *_settings);
 
 	_process->state(
@@ -164,8 +192,71 @@ PanelController::~PanelController() {
 }
 
 void PanelController::activatePanel() {
-	if (_panel) {
+	if (_panel && !jsonPanelLocked()) {
+		const auto weak = base::make_weak(this);
 		_panel->showAndActivate();
+		if (weak && jsonPanelLocked()) {
+			suspendJsonPanel();
+		}
+	}
+}
+
+bool PanelController::jsonPanelLocked() const {
+	return _jsonPeer
+		&& (_jsonSuspendedForLock || Core::App().passcodeLocked());
+}
+
+void PanelController::suspendJsonPanel() {
+	_jsonSuspendedForLock = true;
+	if (_panel) {
+		_panel->hideForStacking();
+	}
+}
+
+void PanelController::resumeJsonPanel() {
+	if (!_jsonSuspendedForLock || Core::App().passcodeLocked()) {
+		return;
+	}
+	_jsonSuspendedForLock = false;
+	if (!_jsonStopCallbacks.empty() && !v::is<ProcessingState>(_state)) {
+		completeJsonStopRequest();
+		return;
+	}
+	if (_stopRequested) {
+		stopExport();
+		return;
+	}
+	if (base::take(_jsonStateDeferred)) {
+		const auto weak = base::make_weak(this);
+		updateState(State(_state));
+		if (!weak || _stopRequested) {
+			return;
+		}
+	}
+	if (!_jsonStopCallbacks.empty()) {
+		stopWithConfirmation();
+		return;
+	}
+	if (_panel && _panel->isHidden()) {
+		if (v::is<FinishedState>(_state)
+			|| v::is<ApiErrorState>(_state)
+			|| v::is<OutputErrorState>(_state)) {
+			showTerminalPanel();
+		} else {
+			activatePanel();
+		}
+	}
+}
+
+void PanelController::showTerminalPanel() {
+	if (jsonPanelLocked()) {
+		suspendJsonPanel();
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	_panel->setHideOnDeactivate(false);
+	if (weak && jsonPanelLocked()) {
+		suspendJsonPanel();
 	}
 }
 
@@ -175,11 +266,16 @@ void PanelController::createPanel() {
 	_panel = base::make_unique_q<Ui::SeparatePanel>(Ui::SeparatePanelArgs{
 		.onAllSpaces = true,
 	});
-	_panel->setTitle((singleTopic
-		? tr::lng_export_header_topic
-		: singlePeer
-		? tr::lng_export_header_chats
-		: tr::lng_export_title)());
+	if (_jsonPeer) {
+		_panel->setTitle(rpl::single(
+			u"대화 내용 JSON 내보내기 — %1"_q.arg(_jsonPeer->name())));
+	} else {
+		_panel->setTitle((singleTopic
+			? tr::lng_export_header_topic
+			: singlePeer
+			? tr::lng_export_header_chats
+			: tr::lng_export_title)());
+	}
 	_panel->closeRequests(
 	) | rpl::on_next([=] {
 		LOG(("Export Info: Panel Hide By Close."));
@@ -194,16 +290,26 @@ void PanelController::showSettings() {
 	auto settings = base::make_unique_q<SettingsWidget>(
 		_panel,
 		_session,
-		*_settings);
+		*_settings,
+		_jsonPeer != nullptr);
 	settings->setShowBoxCallback([=](object_ptr<Ui::BoxContent> box) {
-		_panel->showBox(
-			std::move(box),
-			Ui::LayerOption::KeepOther,
-			anim::type::normal);
+		if (!jsonPanelLocked()) {
+			_panel->showBox(
+				std::move(box),
+				Ui::LayerOption::KeepOther,
+				anim::type::normal);
+		}
 	});
 
 	settings->startClicks(
 	) | rpl::on_next([=]() {
+		if (jsonPanelLocked()) {
+			return;
+		}
+		if (_jsonPeer && !_jsonPeer->canExportChatHistory()) {
+			showError(u"이 대화는 내보낼 수 없습니다."_q);
+			return;
+		}
 		showProgress();
 		_process->startExport(*_settings, PrepareEnvironment(_session));
 	}, settings->lifetime());
@@ -251,10 +357,12 @@ void PanelController::showError(const ApiErrorState &error) {
 			lt_date,
 			langDateTimeFull(when)));
 
-		_settings->availableAt = base::unixtime::now() + seconds;
-		_saveSettingsTimer.callOnce(kSaveSettingsTimeout);
+		if (!_jsonPeer) {
+			_settings->availableAt = base::unixtime::now() + seconds;
+			_saveSettingsTimer.callOnce(kSaveSettingsTimeout);
 
-		_session->data().suggestStartExport(_settings->availableAt);
+			_session->data().suggestStartExport(_settings->availableAt);
+		}
 	} else {
 		showCriticalError("API Error happened :(\n"
 			+ QString::number(error.data.code()) + ": " + error.data.type()
@@ -281,7 +389,7 @@ void PanelController::showCriticalError(const QString &text) {
 	}, container->lifetime());
 
 	_panel->showInner(std::move(container));
-	_panel->setHideOnDeactivate(false);
+	showTerminalPanel();
 }
 
 void PanelController::showError(const QString &text) {
@@ -300,22 +408,27 @@ void PanelController::showError(const QString &text) {
 		_panel->hideGetDuration();
 	}, weak->lifetime());
 	if (hidden) {
-		_panel->showAndActivate();
+		activatePanel();
 	}
-	_panel->setHideOnDeactivate(false);
+	showTerminalPanel();
 }
 
 void PanelController::showProgress() {
 	_settings->availableAt = 0;
-	ClearSuggestStart(_session);
+	if (!_jsonPeer) {
+		ClearSuggestStart(_session);
+	}
 
-	_panel->setTitle(tr::lng_export_progress_title());
+	if (!_jsonPeer) {
+		_panel->setTitle(tr::lng_export_progress_title());
+	}
 
 	auto progress = base::make_unique_q<ProgressWidget>(
 		_panel.get(),
 		rpl::single(
 			ContentFromState(_settings.get(), ProcessingState())
-		) | rpl::then(progressState()));
+		) | rpl::then(progressState()),
+		_jsonPeer != nullptr);
 
 	progress->skipFileClicks(
 	) | rpl::on_next([=](uint64 randomId) {
@@ -329,6 +442,9 @@ void PanelController::showProgress() {
 
 	progress->doneClicks(
 	) | rpl::on_next([=] {
+		if (jsonPanelLocked()) {
+			return;
+		}
 		if (const auto finished = std::get_if<FinishedState>(&_state)) {
 			File::ShowInFolder(finished->path);
 			LOG(("Export Info: Panel Hide By Done: %1."
@@ -337,12 +453,100 @@ void PanelController::showProgress() {
 		}
 	}, progress->lifetime());
 
+	progress->sendJsonClicks(
+	) | rpl::on_next([=] {
+		confirmSendJson();
+	}, progress->lifetime());
+
 	_panel->showInner(std::move(progress));
 	_panel->setHideOnDeactivate(true);
+	if (jsonPanelLocked()) {
+		suspendJsonPanel();
+	}
+}
+
+void PanelController::confirmSendJson() {
+	const auto finished = std::get_if<FinishedState>(&_state);
+	if (!_jsonPeer || !finished || _jsonSendQueued || jsonPanelLocked()) {
+		return;
+	}
+	const auto path = finished->path;
+	const auto self = _session->user();
+	auto box = Ui::MakeConfirmBox({
+		.text = u"%1 계정의 저장된 메시지로 '%2' 대화의 JSON 파일을 보내시겠습니까?\n\n%3"_q
+			.arg(self->name(), _jsonPeer->name(), QDir::toNativeSeparators(path)),
+		.confirmed = [=](Fn<void()> close) {
+			const auto weak = base::make_weak(this);
+			close();
+			if (!weak || _jsonSendQueued || jsonPanelLocked()) {
+				return;
+			}
+			const auto controller = _session->tryResolveWindow(self);
+			if (!weak || jsonPanelLocked()) {
+				return;
+			}
+			if (!controller) {
+				_panel->showBox(
+					Ui::MakeInformBox(u"계정 창을 열 수 없습니다."_q),
+					Ui::LayerOption::CloseOther,
+					anim::type::normal);
+				return;
+			}
+			Window::ActivateWindow(controller);
+			if (!weak || jsonPanelLocked()) {
+				return;
+			}
+			if (controller->showFrozenError()) {
+				return;
+			}
+			auto list = Storage::PrepareMediaList(
+				QStringList{ path },
+				st::sendMediaPreviewSize,
+				self->isPremium());
+			if (::Data::ShowSendError(
+					controller->uiShow(),
+					self,
+					list,
+					false)) {
+				return;
+			}
+			if (!weak || jsonPanelLocked()) {
+				return;
+			}
+			auto action = Api::SendAction(_session->data().history(self));
+			action.clearDraft = false;
+			_jsonSendQueued = true;
+			_session->api().sendFiles(
+				std::move(list),
+				SendMediaType::File,
+				nullptr,
+				action);
+			controller->showToast(u"저장된 메시지로 전송을 시작했습니다."_q);
+			_panel->hideGetDuration();
+		},
+		.confirmText = u"보내기"_q,
+	});
+	_panel->showBox(
+		std::move(box),
+		Ui::LayerOption::CloseOther,
+		anim::type::normal);
 }
 
 void PanelController::stopWithConfirmation(Fn<void()> callback) {
-	if (!v::is<ProcessingState>(_state)) {
+	if (_jsonPeer) {
+		if (callback) {
+			_jsonStopCallbacks.push_back(std::move(callback));
+		}
+		if (!v::is<ProcessingState>(_state)) {
+			completeJsonStopRequest();
+			return;
+		} else if (jsonPanelLocked()) {
+			return;
+		} else if (_confirmStopBox) {
+			activatePanel();
+			return;
+		}
+	} else if (!v::is<ProcessingState>(_state)) {
 		LOG(("Export Info: Stop Panel Without Confirmation."));
 		stopExport();
 		if (callback) {
@@ -350,39 +554,81 @@ void PanelController::stopWithConfirmation(Fn<void()> callback) {
 		}
 		return;
 	}
-	auto stop = [=, callback = std::move(callback)]() mutable {
-		if (auto saved = std::move(callback)) {
-			LOG(("Export Info: Stop Panel With Confirmation."));
-			stopExport();
-			saved();
-		} else {
-			_process->cancelExportFast();
-		}
-	};
-	const auto hidden = _panel->isHidden();
-	const auto old = _confirmStopBox;
-	auto box = Ui::MakeConfirmBox({
+	auto args = Ui::ConfirmBoxArgs{
 		.text = tr::lng_export_sure_stop(),
-		.confirmed = std::move(stop),
 		.confirmText = tr::lng_export_stop(),
 		.confirmStyle = &st::attentionBoxButton,
-	});
+	};
+	if (_jsonPeer) {
+		const auto active = std::make_shared<bool>(true);
+		args.confirmed = Fn<void(Fn<void()>)>(crl::guard(this, [=](
+				Fn<void()> close) {
+			if (!base::take(*active)) {
+				return;
+			}
+			_confirmStopBox = nullptr;
+			const auto weak = base::make_weak(this);
+			close();
+			if (weak && !jsonPanelLocked()) {
+				completeJsonStopRequest();
+			}
+		}));
+		args.cancelled = Fn<void(Fn<void()>)>(crl::guard(this, [=](
+				Fn<void()> close) {
+			if (!base::take(*active)) {
+				return;
+			}
+			_confirmStopBox = nullptr;
+			if (!jsonPanelLocked()) {
+				_jsonStopCallbacks.clear();
+			}
+			close();
+		}));
+	} else {
+		args.confirmed = Fn<void()>([=, callback = std::move(callback)]() mutable {
+			if (auto saved = std::move(callback)) {
+				LOG(("Export Info: Stop Panel With Confirmation."));
+				stopExport();
+				saved();
+			} else {
+				_process->cancelExportFast();
+			}
+		});
+	}
+	const auto hidden = _panel->isHidden();
+	const auto old = _confirmStopBox;
+	auto box = Ui::MakeConfirmBox(std::move(args));
 	_confirmStopBox = box.data();
+	const auto weak = base::make_weak(this);
 	_panel->showBox(
 		std::move(box),
 		Ui::LayerOption::CloseOther,
 		hidden ? anim::type::instant : anim::type::normal);
-	if (hidden) {
-		_panel->showAndActivate();
+	if (weak && hidden) {
+		activatePanel();
 	}
 	if (old) {
 		old->closeBox();
 	}
 }
 
+void PanelController::completeJsonStopRequest() {
+	auto callbacks = base::take(_jsonStopCallbacks);
+	if (!callbacks.empty()) {
+		for (const auto &callback : callbacks) {
+			callback();
+		}
+	} else if (v::is<ProcessingState>(_state)) {
+		_process->cancelExportFast();
+	}
+}
+
 void PanelController::stopExport() {
 	_stopRequested = true;
-	_panel->showAndActivate();
+	if (jsonPanelLocked()) {
+		return;
+	}
+	activatePanel();
 	LOG(("Export Info: Panel Hide By Stop"));
 	_panel->hideGetDuration();
 }
@@ -391,7 +637,8 @@ rpl::producer<> PanelController::stopRequests() const {
 	return _panelCloseEvents.events(
 	) | rpl::flatten_latest(
 	) | rpl::filter([=] {
-		return !v::is<ProcessingState>(_state) || _stopRequested;
+		return !jsonPanelLocked()
+			&& (!v::is<ProcessingState>(_state) || _stopRequested);
 	});
 }
 
@@ -403,17 +650,33 @@ void PanelController::updateState(State &&state) {
 	if (const auto start = std::get_if<PasswordCheckState>(&state)) {
 		fillParams(*start);
 	}
-	if (!_panel) {
+	if (!_panel && !jsonPanelLocked()) {
 		createPanel();
 	}
 	_state = std::move(state);
+	if (jsonPanelLocked()) {
+		_jsonStateDeferred = true;
+		suspendJsonPanel();
+		return;
+	}
+	if (_jsonPeer && !v::is<ProcessingState>(_state)) {
+		if (!_jsonStopCallbacks.empty()) {
+			completeJsonStopRequest();
+			return;
+		}
+		if (_confirmStopBox) {
+			_confirmStopBox->closeBox();
+		}
+	}
 	if (const auto apiError = std::get_if<ApiErrorState>(&_state)) {
 		showError(*apiError);
 	} else if (const auto error = std::get_if<OutputErrorState>(&_state)) {
 		showError(*error);
 	} else if (v::is<FinishedState>(_state)) {
-		_panel->setTitle(tr::lng_export_title());
-		_panel->setHideOnDeactivate(false);
+		if (!_jsonPeer) {
+			_panel->setTitle(tr::lng_export_title());
+		}
+		showTerminalPanel();
 	} else if (v::is<CancelledState>(_state)) {
 		LOG(("Export Info: Stop Panel After Cancel."));
 		stopExport();
@@ -421,6 +684,9 @@ void PanelController::updateState(State &&state) {
 }
 
 void PanelController::saveSettings() const {
+	if (_jsonPeer) {
+		return;
+	}
 	const auto check = [](const QString &value) {
 		const auto result = value.endsWith('/')
 			? value.mid(0, value.size() - 1)

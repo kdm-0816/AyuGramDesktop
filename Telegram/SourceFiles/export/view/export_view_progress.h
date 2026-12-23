@@ -28,11 +28,13 @@ class ProgressWidget : public Ui::RpWidget {
 public:
 	ProgressWidget(
 		QWidget *parent,
-		rpl::producer<Content> content);
+		rpl::producer<Content> content,
+		bool jsonOnly);
 
 	rpl::producer<uint64> skipFileClicks() const;
 	rpl::producer<> cancelClicks() const;
 	rpl::producer<> doneClicks() const;
+	rpl::producer<> sendJsonClicks() const;
 
 	~ProgressWidget();
 
@@ -42,6 +44,7 @@ private:
 	void showDone();
 
 	Content _content;
+	const bool _jsonOnly;
 
 	class Row;
 	object_ptr<Ui::VerticalLayout> _body;
@@ -52,6 +55,7 @@ private:
 	base::unique_qptr<Ui::RoundButton> _cancel;
 	base::unique_qptr<Ui::RoundButton> _done;
 	rpl::event_stream<> _doneClicks;
+	rpl::event_stream<> _sendJsonClicks;
 
 	uint64 _fileRandomId = 0;
 	base::Timer _fileShowSkipTimer;

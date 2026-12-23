@@ -3372,13 +3372,15 @@ void ComposeControls::updateFieldPlaceholder() {
 }
 
 void ComposeControls::updateSilentBroadcast() {
-	if (!_silent || !_history) {
+	if (!_history || !_history->peer->isBroadcast()) {
 		return;
 	}
 	const auto &peer = _history->peer;
 	if (!session().data().notifySettings().silentPostsUnknown(peer)) {
-		_silent->setChecked(
-			session().data().notifySettings().silentPosts(peer));
+		if (_silent) {
+			_silent->setChecked(
+				session().data().notifySettings().silentPosts(peer));
+		}
 		updateFieldPlaceholder();
 	}
 }

@@ -33,7 +33,8 @@ public:
 	SettingsWidget(
 		QWidget *parent,
 		not_null<Main::Session*> session,
-		Settings data);
+		Settings data,
+		bool jsonOnly);
 
 	[[nodiscard]] int sizeLimitExtraHeight() const;
 
@@ -110,6 +111,7 @@ private:
 	void changeData(Callback &&callback);
 
 	const not_null<Main::Session*> _session;
+	const bool _jsonOnly;
 	PeerId _singlePeerId = 0;
 	Fn<void(object_ptr<Ui::BoxContent>)> _showBoxCallback;
 

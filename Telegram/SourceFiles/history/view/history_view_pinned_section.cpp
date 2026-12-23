@@ -759,10 +759,7 @@ void PinnedWidget::listSendBotCommand(
 void PinnedWidget::listSearch(
 		const QString &query,
 		const FullMsgId &context) {
-	const auto inChat = _history->peer->isUser()
-		? Dialogs::Key()
-		: Dialogs::Key(_history);
-	controller()->searchMessages(query, inChat);
+	controller()->searchMessages(query, activeChat().key);
 }
 
 void PinnedWidget::listHandleViaClick(not_null<UserData*> bot) {

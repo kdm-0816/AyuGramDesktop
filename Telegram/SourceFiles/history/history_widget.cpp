@@ -1283,10 +1283,15 @@ HistoryWidget::HistoryWidget(
 			}
 		} else {
 			fastShowAtEnd(action.history);
-			if (!_justMarkingAsRead
-				&& cancelReplyOrSuggest(lastKeyboardUsed)
-				&& !action.clearDraft) {
-				saveCloudDraft();
+			if (!_justMarkingAsRead) {
+				const auto replyMatches = action.replyTo.messageId
+					&& (action.replyTo.messageId == _replyTo.messageId);
+				const auto cancelledReply = (replyMatches || lastKeyboardUsed)
+					&& cancelReply(lastKeyboardUsed);
+				const auto cancelledSuggest = cancelSuggestPost();
+				if ((cancelledReply || cancelledSuggest) && !action.clearDraft) {
+					saveCloudDraft();
+				}
 			}
 		}
 		if (action.options.handleSupportSwitch) {
@@ -3935,11 +3940,13 @@ void HistoryWidget::updateNotifyControls() {
 		if (_silent) {
 			_silent->setChecked(
 				session().data().notifySettings().silentPosts(_peer));
-			updateFieldPlaceholder();
 		} else if (hasSilentToggle()) {
 			refreshSilentToggle();
 			updateControlsVisibility();
 			updateControlsGeometry();
+		}
+		if (_peer->isBroadcast()) {
+			updateFieldPlaceholder();
 		}
 	}
 }
@@ -6817,7 +6824,8 @@ bool HistoryWidget::readyToForward() const {
 }
 
 bool HistoryWidget::hasSilentToggle() const {
-	return _peer
+	return ChatHelpers::ComposeFeatures().silentBroadcastToggle
+		&& _peer
 		&& _peer->isBroadcast()
 		&& Data::CanSendAnything(_peer)
 		&& !session().data().notifySettings().silentPostsUnknown(_peer);

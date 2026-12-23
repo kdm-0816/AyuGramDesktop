@@ -25,6 +25,15 @@ void Manager::start(not_null<PeerData*> peer) {
 	start(&peer->session(), peer->input());
 }
 
+void Manager::startChatJson(not_null<PeerData*> peer) {
+	const auto input = peer->input();
+	if (!_panel
+		&& input.type() != mtpc_inputPeerEmpty
+		&& peer->canExportChatHistory()) {
+		startPeer(&peer->session(), input, peer);
+	}
+}
+
 void Manager::startTopic(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
@@ -45,6 +54,13 @@ void Manager::startTopic(
 void Manager::start(
 		not_null<Main::Session*> session,
 		const MTPInputPeer &singlePeer) {
+	startPeer(session, singlePeer, nullptr);
+}
+
+void Manager::startPeer(
+		not_null<Main::Session*> session,
+		const MTPInputPeer &singlePeer,
+		PeerData *jsonPeer) {
 	if (_panel) {
 		_panel->activatePanel();
 		return;
@@ -52,13 +68,16 @@ void Manager::start(
 	_controller = std::make_unique<Controller>(
 		&session->mtp(),
 		singlePeer);
-	setupPanel(session);
+	setupPanel(session, jsonPeer);
 }
 
-void Manager::setupPanel(not_null<Main::Session*> session) {
+void Manager::setupPanel(
+		not_null<Main::Session*> session,
+		PeerData *jsonPeer) {
 	_panel = std::make_unique<View::PanelController>(
 		session,
-		_controller.get());
+		_controller.get(),
+		jsonPeer);
 	session->account().sessionChanges(
 	) | rpl::filter([=](Main::Session *value) {
 		return (value != session);

@@ -5699,12 +5699,7 @@ bool ChatWidget::cancelReply(bool lastKeyboardUsed) {
 void ChatWidget::listSearch(
 		const QString &query,
 		const FullMsgId &context) {
-	const auto inChat = !_sublist
-		? Dialogs::Key(_history)
-		: Data::SearchTagFromQuery(query)
-		? Dialogs::Key(_sublist)
-		: Dialogs::Key();
-	controller()->searchMessages(query, inChat);
+	controller()->searchMessages(query, activeChat().key);
 }
 
 void ChatWidget::listHandleViaClick(not_null<UserData*> bot) {
